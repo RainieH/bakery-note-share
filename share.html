@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>烘焙日记 · 配方分享</title>
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="烘焙日记" />
+  <meta property="og:title" content="烘焙日记 · 配方分享" />
+  <meta property="og:description" content="查看完整烘焙配方，含封面、材料与步骤" />
+  <style>
+    :root {
+      --cream: #fff9f3;
+      --peach: #f5ddcf;
+      --sage: #b8d4b0;
+      --cocoa: #4a3728;
+      --warm-gray: #8c7b6e;
+      --accent: #d4a574;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "PingFang SC", sans-serif;
+      background: linear-gradient(180deg, var(--cream), var(--peach));
+      color: var(--cocoa);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 680px; margin: 0 auto; padding: 20px 16px 40px; }
+    .cover {
+      width: 100%;
+      aspect-ratio: 16/10;
+      object-fit: cover;
+      border-radius: 16px;
+      background: var(--peach);
+      display: none;
+    }
+    .cover.show { display: block; }
+    h1 { font-size: 1.75rem; margin: 16px 0 8px; line-height: 1.3; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .tag {
+      background: var(--sage);
+      color: #fff;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+    }
+    .time { color: var(--accent); font-weight: 600; font-size: 0.95rem; }
+    .card {
+      background: rgba(255,255,255,0.92);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 4px 16px rgba(74,55,40,0.08);
+    }
+    h2 { font-size: 1.1rem; margin: 0 0 12px; }
+    ul, ol { margin: 0; padding-left: 1.2rem; }
+    li { margin-bottom: 8px; line-height: 1.55; }
+    .ingredient {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(74,55,40,0.06);
+    }
+    .ingredient:last-child { border-bottom: none; }
+    .footer {
+      text-align: center;
+      color: var(--warm-gray);
+      font-size: 0.85rem;
+      margin-top: 24px;
+    }
+    .error {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--warm-gray);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app">
+    <p class="error">正在加载配方…</p>
+  </div>
+  <script>
+    function base64UrlDecode(str) {
+      str = str.replace(/-/g, '+').replace(/_/g, '/');
+      while (str.length % 4) str += '=';
+      const binary = atob(str);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+
+    async function decodePayload(encoded) {
+      const bytes = base64UrlDecode(encoded);
+      const text = new TextDecoder().decode(bytes);
+      return JSON.parse(text);
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({
+        '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+      })[c]);
+    }
+
+    function render(data) {
+      document.title = data.name + ' · 烘焙日记';
+      const ogTitle = document.querySelector('meta[property="og:title"]');
+      const ogDesc = document.querySelector('meta[property="og:description"]');
+      if (ogTitle) ogTitle.content = data.name + ' · 烘焙日记';
+      if (ogDesc) ogDesc.content = (data.bakingTime ? data.bakingTime + ' · ' : '') + data.category;
+
+      const cover = data.coverImageBase64
+        ? `<img class="cover show" src="data:image/jpeg;base64,${data.coverImageBase64}" alt="${esc(data.name)}" />`
+        : '';
+
+      const ingredients = (data.ingredients || []).map(i => `
+        <div class="ingredient">
+          <span>${esc(i.name)}</span>
+          <span>${esc(i.amount)}${esc(i.unit)}</span>
+        </div>
+      `).join('');
+
+      const steps = (data.steps || []).map((s, idx) => `<li>${esc(s)}</li>`).join('');
+
+      const notes = data.notes
+        ? `<div class="card"><h2>💡 笔记</h2><p>${esc(data.notes).replace(/\n/g,'<br>')}</p></div>`
+        : '';
+
+      document.getElementById('app').innerHTML = `
+        ${cover}
+        <h1>${esc(data.name)}</h1>
+        <div class="meta">
+          <span class="tag">${esc(data.category)}</span>
+          ${data.bakingTime ? `<span class="time">⏱ ${esc(data.bakingTime)}</span>` : ''}
+        </div>
+        <div class="card"><h2>📝 材料</h2>${ingredients || '<p>暂无</p>'}</div>
+        <div class="card"><h2>👩‍🍳 步骤</h2><ol>${steps || '<li>暂无</li>'}</ol></div>
+        ${notes}
+        <p class="footer">来自「烘焙日记」</p>
+      `;
+    }
+
+    (async () => {
+      const hash = location.hash;
+      const encoded = hash.startsWith('#d=') ? hash.slice(3) : new URLSearchParams(location.search).get('d');
+      if (!encoded) {
+        document.getElementById('app').innerHTML = '<p class="error">未找到配方数据</p>';
+        return;
+      }
+      try {
+        const data = await decodePayload(encoded);
+        render(data);
+      } catch (e) {
+        document.getElementById('app').innerHTML = '<p class="error">配方加载失败，请重新分享</p>';
+      }
+    })();
+  </script>
+</body>
+</html>
